@@ -1,0 +1,15 @@
+node_modules/
+data/
+.remio/
+.remio-worktrees/
+dist/
+*.log
+.env
+.env.*
+!.env.example
+.agent-autoloop/
+*.pem
+*.key
+# Voice clips, settings and transcripts are local only.
+/voices/*
+!/voices/README.md
