@@ -85,8 +85,8 @@ const encoded = (script: string) => [
   ).toString("base64"),
 ];
 
-export function powershell(script: string) {
-  return execFileSync(POWERSHELL, encoded(script), {
+export function powershell(script: string, executable = POWERSHELL) {
+  return execFileSync(executable, encoded(script), {
     encoding: "utf8",
     windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"],
