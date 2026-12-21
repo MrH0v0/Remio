@@ -1,12 +1,11 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import timers from "node:timers/promises";
 import { promisify } from "node:util";
-import type { AutoloopClient } from "./autoloop-client.ts";
+import { autoloopHome, type AutoloopClient } from "./autoloop-client.ts";
 import { sanitizeCardText } from "./card-translator.ts";
 import type { CouncilController } from "./council.ts";
 import type { DecisionCardBridge } from "./decision-bridge.ts";
@@ -76,7 +75,7 @@ export function safeFeishuText(text: string, client?: AutoloopClient | null): st
     .replace(/\b(?:gh[pousr]_|github_pat_|xox[baprs]-)[\w-]+/g, "[REDACTED]"));
 }
 
-export function feishuOwner(dir = path.join(homedir(), ".agent-autoloop")): string | undefined {
+export function feishuOwner(dir = autoloopHome()): string | undefined {
   for (const file of ["config.json", "rules.json"]) {
     try {
       const channel = JSON.parse(readUtf8(path.join(dir, file)))?.channels?.feishu;

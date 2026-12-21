@@ -10,11 +10,11 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "node --test apps/server/test/*.test.ts",
-    "dev:server": "node apps/server/src/server.ts",
+    "dev:server": "node scripts/start.mjs",
     "dev:web": "npm --prefix apps/web run dev",
     "build:web": "npm --prefix apps/web run build",
     "typecheck:web": "npm --prefix apps/web run typecheck",
-    "start": "node apps/server/src/server.ts"
+    "start": "node scripts/start.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

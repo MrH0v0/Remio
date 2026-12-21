@@ -133,7 +133,11 @@ test("validator passes a temporary candidate, reports UTF-8 stderr and bounds ru
 const installedCli = path.join(homedir(), ".agent-autoloop", "app", "bin", "agent-autoloop.ts");
 test("installed autoloop CLI validates the temporary workspace before replacement", {
   skip: !existsSync(installedCli) && "local autoloop CLI is not installed",
-}, t => {
+}, t => verifyWorkspace(t, installedCli));
+
+test("bundled autoloop CLI validates the temporary workspace before replacement", t => verifyWorkspace(t));
+
+function verifyWorkspace(t: TestContext, cli?: string) {
   const { dir, rulesPath, options, spec } = fixture(t);
   const previous = process.env.AGENT_AUTOLOOP_HOME;
   process.env.AGENT_AUTOLOOP_HOME = dir;
@@ -141,11 +145,12 @@ test("installed autoloop CLI validates the temporary workspace before replacemen
     if (previous === undefined) delete process.env.AGENT_AUTOLOOP_HOME;
     else process.env.AGENT_AUTOLOOP_HOME = previous;
   });
-  const validateCommand = createAutoloopValidator(installedCli);
+  assert.equal(defaultRulesPath(), rulesPath);
+  const validateCommand = createAutoloopValidator(cli);
   upsertRemioRule(spec, { ...options, validateCommand });
   validateCommand(rulesPath);
   const before = readFileSync(rulesPath);
   assert.throws(() => upsertRemioRule(spec, { ...options, sourceName: "missing", validateCommand }), /Command failed/);
   assert.deepEqual(readFileSync(rulesPath), before);
   assert.deepEqual(readdirSync(dir), ["rules.json"]);
-});
+}

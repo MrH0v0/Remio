@@ -23,7 +23,7 @@ function log(stream, line) {
 }
 
 // The server CLI binds to 127.0.0.1 and accepts --port.
-const server = fork(path.join(root, "apps/server/src/server.ts"), process.argv.slice(2), {
+const server = fork(path.join(root, "scripts/start.mjs"), process.argv.slice(2), {
   cwd: root, windowsHide: true, silent: true,
 });
 server.stdin.end();

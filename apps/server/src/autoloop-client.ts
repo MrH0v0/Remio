@@ -58,8 +58,12 @@ export interface AutoloopStateSnapshot {
   [key: string]: unknown;
 }
 
+export function autoloopHome(): string {
+  return process.env.AGENT_AUTOLOOP_HOME || path.join(homedir(), ".agent-autoloop");
+}
+
 export function loadAutoloopConfig(
-  configPath = path.join(homedir(), ".agent-autoloop", "config.json"),
+  configPath = path.join(autoloopHome(), "config.json"),
 ): AutoloopConnectionConfig {
   const contents = readUtf8(configPath);
   let config;

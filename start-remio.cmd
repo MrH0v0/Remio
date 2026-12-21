@@ -7,7 +7,9 @@ cd /d "%~dp0"
 set "REMIO_PORT=3380"
 set "REMIO_URL=http://127.0.0.1:%REMIO_PORT%"
 
-echo [Remio] Checking agent-autoloop hub...
+if defined AGENT_AUTOLOOP_HOME goto check_remio
+if not exist "%USERPROFILE%\.agent-autoloop\config.json" goto check_remio
+echo [Remio] Checking existing agent-autoloop hub...
 powershell -NoLogo -NoProfile -Command "try { $r = Invoke-RestMethod 'http://127.0.0.1:3350/healthz' -TimeoutSec 2; if ($r.ok) { exit 0 } else { exit 1 } } catch { exit 1 }" >nul 2>&1
 if errorlevel 1 (
   echo [Remio] agent-autoloop hub is not responding on 127.0.0.1:3350. Starting it...
@@ -20,6 +22,7 @@ if errorlevel 1 (
   )
 )
 
+:check_remio
 echo [Remio] Checking if Remio is already running on %REMIO_URL%...
 powershell -NoLogo -NoProfile -Command "try { $r = Invoke-RestMethod '%REMIO_URL%/api/health' -TimeoutSec 4; if ($r.ok) { exit 0 } else { exit 1 } } catch { exit 1 }" >nul 2>&1
 if not errorlevel 1 (
@@ -53,7 +56,7 @@ echo.
 
 start "" /B powershell -NoLogo -NoProfile -WindowStyle Hidden -Command "for ($i = 0; $i -lt 30; $i++) { try { $r = Invoke-RestMethod '%REMIO_URL%/api/health' -TimeoutSec 1; if ($r.ok) { Start-Process '%REMIO_URL%'; exit 0 } } catch {}; Start-Sleep -Milliseconds 350 }"
 
-node apps/server/src/server.ts
+node scripts/start.mjs
 set "EXIT_CODE=%ERRORLEVEL%"
 if not "%EXIT_CODE%"=="0" (
   echo.

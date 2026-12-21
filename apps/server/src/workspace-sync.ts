@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { autoloopHome } from "./autoloop-client.ts";
 import path from "node:path";
 import { readUtf8, renameWithRetry } from "./files.ts";
 import type { AgentId } from "./types.ts";
@@ -94,7 +94,7 @@ export function ensureRemioBridgeTask(options: EnsureBridgeTaskOptions = {}): { 
 }
 
 export function defaultRulesPath(): string {
-  return path.join(homedir(), ".agent-autoloop", "rules.json");
+  return process.env.AGENT_AUTOLOOP_RULES || path.join(autoloopHome(), "rules.json");
 }
 
 function readWorkspace(options: WorkspaceSyncOptions): Workspace {
@@ -172,8 +172,14 @@ export function pruneRemioRules(keepRuleNames: Iterable<string> | ((name: string
   return removed;
 }
 
+function autoloopCli() {
+  const installed = path.join(autoloopHome(), "app", "bin", "agent-autoloop.ts");
+  return existsSync(installed) ? installed :
+    path.resolve(import.meta.dirname, "../../../vendor/agent-autoloop/bin/agent-autoloop.ts");
+}
+
 export function createAutoloopValidator(
-  cliPath = path.join(homedir(), ".agent-autoloop", "app", "bin", "agent-autoloop.ts"),
+  cliPath = autoloopCli(),
   timeoutMs = 10_000,
 ): (candidatePath: string) => void {
   return candidatePath => {
