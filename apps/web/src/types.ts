@@ -276,6 +276,7 @@ export interface PendingDecisionCard {
   kind: "approval" | "human_question" | "merge_confirm";
   options: string[];
   missingVerifyCommand?: boolean;
+  resumeStage?: "planning" | "executing" | "supervising" | "reviewing";
   createdAt: string;
 }
 
@@ -306,6 +307,7 @@ export interface ThreadRecord {
   nightShiftId?: string;
   nightShiftItemId?: string;
   workdir: string;
+  referenceDirs?: string[];
   branchName: string | null;
   baseBranch: string | null;
   activeAgent: AgentId | null;
@@ -339,6 +341,7 @@ export interface CreateThreadInput {
   executionMode?: ExecutionMode;
   modelPreference?: ModelPreference;
   reviewAgent?: ReviewAgentId;
+  referenceDirs?: string[];
 }
 
 export interface AutoloopHealth {
@@ -391,6 +394,7 @@ export interface PruneFailedResult {
 }
 
 export type AutoloopCardAnswer = { choice?: number; text?: string };
+export type HumanBlockAnswer = AutoloopCardAnswer & { referenceDirs?: string[]; verifyCommand?: string };
 
 export interface CardExplanation {
   plainSummary: string;

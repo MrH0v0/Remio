@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import type {
   AutoloopCardAnswer,
+  HumanBlockAnswer,
   CardExplanation,
   DiffReviewComment,
   InterventionContext,
@@ -46,6 +47,7 @@ import type {
 } from "../types";
 import type { CardView, HumanizedCard } from "../autoloop";
 import type { InspectorTab } from "../shared";
+import { humanBlockAnswer, parseReferenceDirs } from "../thread-decisions.ts";
 import { api } from "../api";
 import {
   agentLabel,
@@ -78,8 +80,8 @@ export interface ThreadViewProps {
   parentNightShift?: NightShiftRecord | null;
   inspectorOpen: boolean;
   onApprove: (id: string, revisionNote?: string) => Promise<void>;
-  onAnswer: (id: string, payload: { choice?: number; text?: string }) => Promise<void>;
-  onResume: (id: string, options?: { allowRestart?: boolean; targetStage?: ResumeTarget }) => Promise<void>;
+  onAnswer: (id: string, payload: HumanBlockAnswer) => Promise<void>;
+  onResume: (id: string, options?: { allowRestart?: boolean; targetStage?: ResumeTarget; referenceDirs?: string[] }) => Promise<void>;
   onRetryNightShiftItem?: (shiftId: string, itemId: string) => Promise<void>;
   onOpenNightShift?: (shiftId: string) => void;
   onSelectThread?: (id: string) => void;
@@ -510,6 +512,8 @@ export function ThreadView({
   const [approving, setApproving] = useState<"approve" | "revise" | null>(null);
   const [answerChoice, setAnswerChoice] = useState<number | null>(null);
   const [answerText, setAnswerText] = useState("");
+  const [answerReferenceDirs, setAnswerReferenceDirs] = useState("");
+  const [refDirsOpen, setRefDirsOpen] = useState(false);
   const [answering, setAnswering] = useState(false);
   const [resuming, setResuming] = useState(false);
   const [retryingShiftItem, setRetryingShiftItem] = useState(false);
@@ -545,8 +549,6 @@ export function ThreadView({
   const [showJump, setShowJump] = useState(false);
 
   useEffect(() => {
-    setAnswerChoice(null);
-    setAnswerText("");
     setRevisionNote("");
     setExpanded(new Set());
     setEditingTitle(false);
@@ -583,6 +585,14 @@ export function ThreadView({
   const latestCardEvent = useMemo(() => latestHumanCard(thread), [thread.timeline]);
   const humanEvent = thread.status === "blocked_on_human" ? latestCardEvent : null;
   const question = humanQuestionOf(humanEvent);
+  const missingVerify = thread.pendingDecision?.missingVerifyCommand === true || humanEvent?.detail === "mandate.verifyCommand";
+  const showReferenceDirs = /权限|目录|交接|read_file|referenceDirs/i.test((question?.title ?? "") + "\n" + (question?.text ?? ""));
+  useEffect(() => {
+    setAnswerChoice(null);
+    setAnswerText("");
+    setAnswerReferenceDirs("");
+    setRefDirsOpen(showReferenceDirs);
+  }, [thread.id, humanEvent?.id, showReferenceDirs]);
   const decisionExplainKey =
     thread.status === "awaiting_approval" && thread.mandate
       ? thread.id + ":approval:" + thread.mandate.summary.slice(0, 80)
@@ -740,17 +750,19 @@ export function ThreadView({
     }
   };
 
+  const parsedAnswerReferenceDirs = useMemo(() => parseReferenceDirs(answerReferenceDirs), [answerReferenceDirs]);
+
+  const answerPayload = humanBlockAnswer(answerChoice, answerText, parsedAnswerReferenceDirs, missingVerify);
   const answer = async () => {
-    if (answering) return;
-    if (answerChoice === null && !answerText.trim()) return;
+    if (answering || !answerPayload) return;
     setAnswering(true);
     try {
-      await onAnswer(thread.id, {
-        choice: answerChoice ?? undefined,
-        text: answerText.trim() || undefined,
-      });
+      await onAnswer(thread.id, answerPayload);
       setAnswerChoice(null);
       setAnswerText("");
+      setAnswerReferenceDirs("");
+    } catch (error) {
+      onError?.(error instanceof Error ? error.message : String(error));
     } finally {
       setAnswering(false);
     }
@@ -1059,6 +1071,11 @@ export function ThreadView({
               {thread.modelPreference === "auto" ? "自动路由" : "指定 " + agentLabel(thread.modelPreference)}
             </span>
             <span className="badge">红队 {reviewAgentLabel(thread.reviewAgent)}</span>
+            {thread.referenceDirs && thread.referenceDirs.length > 0 && (
+              <span className="badge mono" title={thread.referenceDirs.join("\n")}>
+                只读参考目录 {thread.referenceDirs.length}
+              </span>
+            )}
           </div>
         </section>
 
@@ -1484,6 +1501,7 @@ export function ThreadView({
                         key={index}
                         type="button"
                         className="decision-option"
+                        disabled={answering}
                         data-active={answerChoice === index || undefined}
                         data-recommended={isRec || undefined}
                         onClick={() => setAnswerChoice(previous => (previous === index ? null : index))}
@@ -1508,21 +1526,51 @@ export function ThreadView({
               className="textarea compact"
               value={answerText}
               onChange={event => setAnswerText(event.target.value)}
-              placeholder="补充说明或直接给出指令"
+              disabled={answering}
+              placeholder={missingVerify ? "填写验收命令" : "补充说明或直接给出指令"}
               rows={3}
             />
+            <details
+              className="non-goals"
+              open={refDirsOpen}
+              onToggle={event => setRefDirsOpen(event.currentTarget.open)}
+            >
+              <summary>
+                <span>补充只读参考目录（可选，每行一个本机绝对路径）</span>
+                <ChevronDown size={12} />
+              </summary>
+              <textarea
+                className="textarea compact mono"
+                value={answerReferenceDirs}
+                onChange={event => setAnswerReferenceDirs(event.target.value)}
+                placeholder={"例如：C:\\Projects\\DesignHandoff"}
+                aria-label="补充只读参考目录"
+                rows={2}
+                spellCheck={false}
+                disabled={answering}
+              />
+              {thread.referenceDirs && thread.referenceDirs.length > 0 && (
+                <p className="muted-text mono" style={{ marginTop: 6 }}>
+                  当前已授权：{thread.referenceDirs.join(" ; ")}
+                </p>
+              )}
+            </details>
             <div className="decision-actions">
               <button
                 type="button"
                 className="btn primary"
                 onClick={() => void answer()}
-                disabled={answering || (answerChoice === null && !answerText.trim())}
+                disabled={answering || !answerPayload}
               >
                 {answering ? <Loader2 size={13} className="spin" /> : <ArrowRight size={13} />}
                 提交答复并继续
               </button>
               <span className="muted-text">
-                {answerChoice !== null ? "已选择第 " + (answerChoice + 1) + " 项" : "选择一个选项，或直接写指令"}
+                {missingVerify ? "请填写非空的验收命令" : answerChoice !== null
+                  ? "已选择第 " + (answerChoice + 1) + " 项"
+                  : parsedAnswerReferenceDirs.length > 0
+                    ? "已填写 " + parsedAnswerReferenceDirs.length + " 个只读参考目录"
+                    : "选择一个选项，或直接写指令"}
               </span>
             </div>
           </section>

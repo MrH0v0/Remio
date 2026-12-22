@@ -281,6 +281,7 @@ export interface PendingDecisionCard {
   kind: "approval" | "human_question" | "merge_confirm";
   options: string[];
   missingVerifyCommand?: boolean;
+  resumeStage?: "planning" | "executing" | "supervising" | "reviewing";
   createdAt: string;
 }
 
@@ -350,6 +351,7 @@ export interface ThreadRecord {
   nightShiftId?: string;
   nightShiftItemId?: string;
   workdir: string;
+  referenceDirs?: string[];
   branchName: string | null;
   baseBranch: string | null;
   activeAgent: AgentId | null;
@@ -387,6 +389,7 @@ export interface CreateThreadInput {
   modelPreference?: ModelPreference;
   reviewAgent?: ReviewAgentId;
   baseBranch?: string;
+  referenceDirs?: string[];
   nightShiftId?: string;
   nightShiftItemId?: string;
 }

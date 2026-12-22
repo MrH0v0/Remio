@@ -14,6 +14,12 @@ export interface HumanBlockCardPayload {
   detail?: string;
   options?: string[];
   missingVerifyCommand?: boolean;
+  resumeStage?: PendingDecisionCard["resumeStage"];
+}
+
+export interface CleanupOrphanCardsOptions {
+  includeAsk?: boolean;
+  reason?: string;
 }
 
 export interface DecisionCardBridge {
@@ -21,7 +27,7 @@ export interface DecisionCardBridge {
   publishApprovalCard(thread: ThreadRecord): Promise<number | null>;
   publishHumanBlockCard(thread: ThreadRecord, payload: HumanBlockCardPayload): Promise<number | null>;
   resolveThreadCard(thread: ThreadRecord, reason: string): Promise<void>;
-  cleanupOrphanCards?(thread: ThreadRecord): Promise<void>;
+  cleanupOrphanCards?(thread: ThreadRecord, options?: CleanupOrphanCardsOptions): Promise<void>;
   notifyThreadOutcome(thread: ThreadRecord): Promise<number | null>;
   notifyNightShiftOutcome(shift: NightShiftRecord): Promise<number | null>;
   start(): void;
@@ -311,6 +317,7 @@ export class NativeDecisionBridge implements DecisionCardBridge {
         interventionContext,
         options,
         ...(missingVerify ? { missingVerifyCommand: true } : {}),
+        ...(payload.resumeStage ? { resumeStage: payload.resumeStage } : {}),
         createdAt: new Date().toISOString(),
       };
       const timeline = latest.timeline.map((event, idx) =>
@@ -343,29 +350,64 @@ export class NativeDecisionBridge implements DecisionCardBridge {
     const cardId = latest.pendingCardId ?? latest.pendingDecision?.cardId;
     const requestedId = thread.pendingCardId ?? thread.pendingDecision?.cardId ?? cardId;
     if (cardId == null || requestedId !== cardId || this.inFlightCardIds.has(cardId)) return;
-    this.settleCard(thread.id, cardId);
-    if (!this.client) return;
+    this.inFlightCardIds.add(cardId);
     try {
+      this.settleCard(thread.id, cardId);
+      if (!this.client) return;
       await this.client.resolveCard(cardId, fitChars(reason, 1000));
     } catch (error) {
       this.logger.warn(`[remio] 同步结案中台卡片 #${cardId} 失败（不影响本地状态）：`, error instanceof Error ? error.message : String(error));
     } finally {
+      this.inFlightCardIds.delete(cardId);
       this.store.notifyAutoloopUpdated("card_resolved");
     }
   }
 
-  async cleanupOrphanCards(thread: ThreadRecord): Promise<void> {
+  async cleanupOrphanCards(thread: ThreadRecord, options: CleanupOrphanCardsOptions = {}): Promise<void> {
     const client = this.client;
     if (!client) return;
+    const includeAsk = options.includeAsk === true;
+    const reason = fitChars(
+      options.reason || (includeAsk ? "线程已结束，关联提问或提醒已自动关闭" : "线程已恢复或结束，历史提醒已过期"),
+      1000,
+    );
     const signal = AbortSignal.timeout(2000);
     try {
       const { cards } = await client.getState(undefined, signal);
       const prefix = "remio:" + thread.id + ":";
+      const keyPrefixes = [
+        "remio:approve:" + thread.id + ":",
+        "remio:human:" + thread.id + ":",
+        "remio:merge:" + thread.id + ":",
+      ];
       const latest = this.store.getThread(thread.id) ?? thread;
-      const stale = cards.filter(card => card.state === "open" && card.kind === "notice" &&
-        typeof card.rule === "string" && card.rule.startsWith(prefix) && Number.isSafeInteger(card.id) &&
-        card.id !== latest.pendingCardId && card.id !== latest.pendingDecision?.cardId);
-      await Promise.allSettled(stale.map(card => client.resolveCard(Number(card.id), "线程已恢复或结束，历史提醒已过期", signal)));
+      const stale = cards.filter(card => {
+        if (card.state !== "open" || !Number.isSafeInteger(card.id) || Number(card.id) <= 0) return false;
+        const cardId = Number(card.id);
+        if (this.inFlightCardIds.has(cardId)) return false;
+        if (!includeAsk && (cardId === latest.pendingCardId || cardId === latest.pendingDecision?.cardId)) return false;
+        if (card.kind !== "notice" && !(includeAsk && card.kind === "ask")) return false;
+        const rule = typeof card.rule === "string" ? card.rule : "";
+        if (rule.startsWith(prefix)) return true;
+        if (rule && rule !== "remio:decision" && rule !== this.taskName) return false;
+        const key = typeof card.key === "string" ? card.key : "";
+        if (key) return keyPrefixes.some(start => key.startsWith(start) || key.startsWith("elsewhere-ask:" + this.taskName + ":" + start));
+        // The owner view omits the bridge key, but includes our exact task name and about field.
+        return rule === this.taskName && ["计划审批", "人工介入", "合并确认"].some(label =>
+          card.about === "Remio 线程 " + thread.id + " " + label);
+      });
+      if (!stale.length) return;
+      await Promise.allSettled(stale.map(async card => {
+        const cardId = Number(card.id);
+        this.inFlightCardIds.add(cardId);
+        try {
+          await client.resolveCard(cardId, reason, signal);
+          this.handledCardIds.add(cardId);
+        } finally {
+          this.inFlightCardIds.delete(cardId);
+        }
+      }));
+      this.store.notifyAutoloopUpdated("card_resolved");
     } catch { /* The thread lifecycle can proceed while the hub is offline. */ }
   }
 

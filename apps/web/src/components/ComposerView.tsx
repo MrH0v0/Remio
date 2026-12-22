@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { ArrowRight, FolderGit2, FolderOpen, Loader2, PanelLeft, ShieldCheck, SlidersHorizontal, Terminal } from "lucide-react";
+import { ArrowRight, ChevronDown, FolderGit2, FolderOpen, Loader2, PanelLeft, ShieldCheck, SlidersHorizontal, Terminal } from "lucide-react";
 import type { CreateCouncilInput, CreateThreadInput, ExecutionMode, ModelPreference, ProjectRecord, ReviewAgentId, WorkspaceMode } from "../types";
+import { parseReferenceDirs } from "../thread-decisions.ts";
 import { MOD_KEY, MODEL_OPTIONS, REVIEW_AGENT_OPTIONS } from "../shared";
 
 export interface ComposerViewProps {
@@ -139,6 +140,7 @@ export function ComposerView({ projects, initialPath, onSubmit, onOpenSidebar, c
   const [path, setPath] = useState(initialPath);
   const [title, setTitle] = useState("");
   const [prompt, setPrompt] = useState("");
+  const [referenceDirsText, setReferenceDirsText] = useState("");
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("worktree");
   const [executionMode, setExecutionMode] = useState<ExecutionMode>("approve-plan");
   const [modelPreference, setModelPreference] = useState<ModelPreference>("auto");
@@ -174,19 +176,24 @@ export function ComposerView({ projects, initialPath, onSubmit, onOpenSidebar, c
     try {
       if (councilMode) {
         await onCouncil({ projectPath, question: promptText, title: title.trim() || undefined });
-      } else await onSubmit({
-        projectPath,
-        createDirIfMissing,
-        initGitIfMissing,
-        title: title.trim() || undefined,
-        prompt: promptText,
-        workspaceMode,
-        executionMode,
-        modelPreference,
-        reviewAgent,
-      });
+      } else {
+        const referenceDirs = workspaceMode === "worktree" ? parseReferenceDirs(referenceDirsText) : [];
+        await onSubmit({
+          projectPath,
+          createDirIfMissing,
+          initGitIfMissing,
+          title: title.trim() || undefined,
+          prompt: promptText,
+          workspaceMode,
+          executionMode,
+          modelPreference,
+          reviewAgent,
+          ...(referenceDirs.length > 0 && { referenceDirs }),
+        });
+      }
       setTitle("");
       setPrompt("");
+      setReferenceDirsText("");
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : String(submitError));
     } finally {
@@ -269,6 +276,28 @@ export function ComposerView({ projects, initialPath, onSubmit, onOpenSidebar, c
             initGitIfMissing={initGitIfMissing}
             onInitGitChange={setInitGitIfMissing}
           />
+
+          {!councilMode && workspaceMode === "worktree" && (
+            <div className="composer-field">
+              <details className="non-goals" style={{ marginTop: 0, paddingTop: 0, borderTop: 0 }}>
+                <summary>
+                  <span>只读参考目录（可选，用于 Worktree 查阅仓外设计交接包或只读资料）</span>
+                  <ChevronDown size={12} />
+                </summary>
+                <textarea
+                  id="composer-reference-dirs"
+                  disabled={submitting}
+                  className="textarea compact mono"
+                  value={referenceDirsText}
+                  onChange={event => setReferenceDirsText(event.target.value)}
+                  placeholder={"每行一个本机绝对目录路径，例如：\nC:\\Projects\\DesignHandoff"}
+                  aria-label="只读参考目录"
+                  rows={2}
+                  spellCheck={false}
+                />
+              </details>
+            </div>
+          )}
 
           <div className="composer-controls">
             {!councilMode && <>

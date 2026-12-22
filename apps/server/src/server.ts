@@ -130,7 +130,7 @@ function compactThread(thread: ThreadRecord) {
   };
 }
 
-function optionalStringList(value: unknown, label: string, max = 10): string[] | undefined {
+function optionalStringList(value: unknown, label: string, max?: number): string[] | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value) || !value.every(item => typeof item === "string")) throw new Error("Invalid " + label);
   return value.map(item => item.trim()).filter(Boolean).slice(0, max);
@@ -211,7 +211,8 @@ function createInput(body: Record<string, unknown>): CreateThreadInput {
     if (key in body && typeof body[key] !== "boolean") throw new Error("Invalid " + key);
   }
   if ("title" in body && typeof body.title !== "string") throw new Error("Invalid title");
-  return body as unknown as CreateThreadInput;
+  const referenceDirs = optionalStringList(body.referenceDirs, "referenceDirs");
+  return { ...(body as unknown as CreateThreadInput), ...(referenceDirs !== undefined ? { referenceDirs } : {}) };
 }
 
 function optionalText(value: unknown) {
@@ -597,7 +598,7 @@ export function createRemioServer({
           cardId,
           title: optionalText(body.title),
           text: body.text,
-          options: optionalStringList(body.options, "options"),
+          options: optionalStringList(body.options, "options", 10),
           stageLabel: optionalText(body.stageLabel),
           decisionKind,
           force: body.force === true,
@@ -745,9 +746,11 @@ export function createRemioServer({
             case "approve": return json(res, 200, { thread: await orchestrator.approvePlan(id, optionalText(body.revisionNote)) });
             case "answer": return json(res, 200, { thread: await orchestrator.answerHumanBlock(id, {
               ...answer(body), verifyCommand: optionalText(body.verifyCommand),
+              referenceDirs: optionalStringList(body.referenceDirs, "referenceDirs"),
             }) });
             case "resume": return json(res, 200, { thread: await orchestrator.resumeThread(id, {
               allowRestart: body.allowRestart === true, targetStage: resumeTarget(body.targetStage),
+              referenceDirs: optionalStringList(body.referenceDirs, "referenceDirs"),
             }) });
             case "cancel": return json(res, 200, { thread: await orchestrator.cancelThread(id) });
             case "merge": {

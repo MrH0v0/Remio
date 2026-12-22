@@ -4,6 +4,7 @@ import type {
   CreateCouncilInput,
   PromoteCouncilInput,
   AutoloopCardAnswer,
+  HumanBlockAnswer,
   AutoloopStateResponse,
   CardExplanation,
   CreateNightShiftInput,
@@ -109,11 +110,11 @@ export const api = {
   createThread: (input: CreateThreadInput) => post<{ thread: ThreadRecord }>("/api/threads", input),
   approve: (id: string, revisionNote?: string) =>
     post<{ thread: ThreadRecord }>("/api/threads/" + encodeURIComponent(id) + "/approve", { revisionNote }),
-  answer: (id: string, payload: AutoloopCardAnswer) =>
+  answer: (id: string, payload: HumanBlockAnswer) =>
     post<{ thread: ThreadRecord }>("/api/threads/" + encodeURIComponent(id) + "/answer", payload),
   explainThreadDecision: (id: string, force = false) =>
     post<{ explanation: CardExplanation }>("/api/threads/" + encodeURIComponent(id) + "/explain-decision", { force }),
-  resume: (id: string, options: { allowRestart?: boolean; targetStage?: ResumeTarget } = {}) =>
+  resume: (id: string, options: { allowRestart?: boolean; targetStage?: ResumeTarget; referenceDirs?: string[] } = {}) =>
     post<{ thread: ThreadRecord }>("/api/threads/" + encodeURIComponent(id) + "/resume", options),
   cancel: (id: string) => post<{ thread: ThreadRecord }>("/api/threads/" + encodeURIComponent(id) + "/cancel"),
   diff: (id: string) =>

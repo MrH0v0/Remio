@@ -14,6 +14,7 @@ import { api, connectEvents } from "./api";
 import { attachVoiceUnlockListeners, enqueueVoiceCue } from "./voice";
 import type {
   AutoloopCardAnswer,
+  HumanBlockAnswer,
   AutoloopStateResponse,
   CreateNightShiftInput,
   CreateCouncilInput,
@@ -32,6 +33,7 @@ import type {
   VoiceSlotId,
   VoicesStateResponse,
 } from "./types";
+import { managedCardIds } from "./thread-decisions.ts";
 import { humanizeCard, readCards } from "./autoloop";
 import { diffCommentKey, findingToDiffComment, type InspectorTab, type SidebarFilter } from "./shared";
 
@@ -427,8 +429,9 @@ function Studio() {
 
   const selectedThreadCards = useMemo(() => {
     if (!selectedThread) return [];
+    const adoptedCardIds = managedCardIds(selectedThread);
     return readCards(autoloop?.state)
-      .filter(card => card.id === null || !settledCardIds.has(card.id))
+      .filter(card => card.id === null || (!settledCardIds.has(card.id) && !adoptedCardIds.has(card.id)))
       .map(card => ({ card, readable: humanizeCard(card, threads, projects) }))
       .filter(item => item.readable.sourceThreadId === selectedThread.id);
   }, [autoloop, threads, projects, selectedThread, settledCardIds]);
@@ -524,22 +527,20 @@ function Studio() {
   const approve = async (id: string, revisionNote?: string) => {
     try {
       const result = await api.approve(id, revisionNote);
+      if (selectedThread?.id === id) managedCardIds(selectedThread).forEach(handleCardSettled);
       applyThread(result.thread);
     } catch (error) {
       pushToast(messageOf(error));
     }
   };
 
-  const answer = async (id: string, payload: { choice?: number; text?: string }) => {
-    try {
-      const result = await api.answer(id, payload);
-      applyThread(result.thread);
-    } catch (error) {
-      pushToast(messageOf(error));
-    }
+  const answer = async (id: string, payload: HumanBlockAnswer) => {
+    const result = await api.answer(id, payload);
+    if (selectedThread?.id === id) managedCardIds(selectedThread).forEach(handleCardSettled);
+    applyThread(result.thread);
   };
 
-  const resume = async (id: string, options: { allowRestart?: boolean; targetStage?: ResumeTarget } = {}) => {
+  const resume = async (id: string, options: { allowRestart?: boolean; targetStage?: ResumeTarget; referenceDirs?: string[] } = {}) => {
     try {
       const result = await api.resume(id, options);
       applyThread(result.thread);
