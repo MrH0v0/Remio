@@ -690,5 +690,6 @@ export interface VoiceCueEvent {
   entityId: string;
   title: string;
   audioUrl: string | null;
+  handledByHost?: boolean;
   at: string;
 }

@@ -562,6 +562,15 @@ export function createRemioServer({
           return json(res, 200, { slot, ...voices.getState() });
         }
       }
+      const voicePlayMatch = /^\/api\/voices\/([^/]+)\/play$/.exec(route);
+      if (post && voicePlayMatch) {
+        if (!voices) return json(res, 503, { error: "Voices unavailable" });
+        const slotId = voicePlayMatch[1];
+        if (!isVoiceSlotId(slotId)) return json(res, 404, { error: "Voice slot not found" });
+        const played = voices.playOnHost(slotId, { force: true });
+        if (!played) return json(res, 400, { error: "当前槽位尚未配置自定义语音文件，或当前环境不支持本机播报" });
+        return json(res, 200, { played: true, slot: slotId });
+      }
       if (get && route === "/api/autoloop/state") {
         try {
           if (!client) throw new Error("Autoloop unavailable");

@@ -162,20 +162,30 @@ export function createWindowsHostVoicePlayer(): (filePath: string, volume: numbe
     "$p.Close()",
   ].join("; ");
 
+  let queue: Promise<void> = Promise.resolve();
+
   return (filePath: string, volume: number) => {
     if (process.platform !== "win32" || !existsSync(filePath)) return;
     const clamped = Math.min(1, Math.max(0, Number.isFinite(volume) ? volume : 0.85));
-    const child = execFile(
-      "powershell.exe",
-      ["-NoLogo", "-NoProfile", "-WindowStyle", "Hidden", "-STA", "-Command", script],
-      {
-        windowsHide: true,
-        timeout: 25_000,
-        env: { ...process.env, REMIO_VOICE_FILE: path.resolve(filePath), REMIO_VOICE_VOLUME: String(clamped) },
-      },
-      () => { /* Best-effort background audio playback. */ },
-    );
-    child.unref();
+    const resolved = path.resolve(filePath);
+    queue = queue.catch(() => {}).then(() => new Promise<void>(resolve => {
+      const child = execFile(
+        "powershell.exe",
+        ["-NoLogo", "-NoProfile", "-WindowStyle", "Hidden", "-STA", "-Command", script],
+        {
+          windowsHide: true,
+          timeout: 25_000,
+          env: { ...process.env, REMIO_VOICE_FILE: resolved, REMIO_VOICE_VOLUME: String(clamped) },
+        },
+        (error, _stdout, stderr) => {
+          if (error) {
+            console.warn("[remio] 本机语音播报失败：", error.message, stderr?.trim() || "");
+          }
+          resolve();
+        },
+      );
+      child.unref();
+    }));
   };
 }
 
@@ -326,10 +336,10 @@ export class VoiceManager {
     return settings.enabled && !settings.disabledSlots.includes(slotId);
   }
 
-  playOnHost(slotId: VoiceSlotId): boolean {
+  playOnHost(slotId: VoiceSlotId, options: { force?: boolean } = {}): boolean {
     if (!this.playHostFile) return false;
     const settings = this.getSettings();
-    if (!settings.hostFallback || !this.shouldPlaySlot(slotId, settings)) return false;
+    if (!options.force && (!settings.hostFallback || !this.shouldPlaySlot(slotId, settings))) return false;
     const file = this.resolveSlotFile(slotId);
     if (!file) return false;
     this.playHostFile(file.filePath, settings.volume);
@@ -340,7 +350,7 @@ export class VoiceManager {
 export function attachVoiceCueWatcher(
   store: RemioStore,
   voices: VoiceManager,
-  getSseClientCount: () => number,
+  _getSseClientCount?: () => number,
 ): () => void {
   const threadStatuses = new Map<string, ThreadStatus>(
     store.listThreads().map(thread => [thread.id, thread.status]),
@@ -358,6 +368,9 @@ export function attachVoiceCueWatcher(
     entityId: string,
     title: string,
   ) {
+    // Prefer host playback when enabled and a custom audio file exists so browser
+    // autoplay policies and background tab throttling never silence local reminders.
+    const handledByHost = voices.playOnHost(slot);
     const cue: VoiceCueEvent = {
       id: randomUUID(),
       slot,
@@ -365,12 +378,10 @@ export function attachVoiceCueWatcher(
       entityId,
       title,
       audioUrl: voices.getAudioUrl(slot),
+      handledByHost,
       at: new Date().toISOString(),
     };
     store.notifyVoiceCue(cue);
-    if (getSseClientCount() === 0) {
-      voices.playOnHost(slot);
-    }
   }
 
   const handleEvent = (event: StoreChangeEvent) => {

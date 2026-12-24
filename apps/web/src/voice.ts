@@ -134,13 +134,15 @@ async function playAudioFile(url: string, volume: number): Promise<"played" | "b
     return "error";
   }
   await new Promise<void>(resolve => {
-    const finish = () => {
+    const timer = window.setTimeout(finish, 30_000);
+    function finish() {
+      window.clearTimeout(timer);
       if (activeAudio === audio) activeAudio = null;
       audio.removeEventListener("ended", finish);
       audio.removeEventListener("error", finish);
       audio.removeEventListener("pause", finish);
       resolve();
-    };
+    }
     audio.addEventListener("ended", finish);
     audio.addEventListener("error", finish);
     audio.addEventListener("pause", finish);
@@ -185,20 +187,21 @@ export async function previewVoiceSlot(
 export function enqueueVoiceCue(
   cue: VoiceCueEvent,
   settings: VoiceSettings,
-  onAutoplayBlocked?: () => void,
+  onAutoplayBlocked?: (cue: VoiceCueEvent) => void,
 ): void {
+  if (cue.handledByHost) return;
   if (!settings.enabled || settings.disabledSlots.includes(cue.slot)) return;
-  queueChain = queueChain.then(async () => {
+  queueChain = queueChain.catch(() => {}).then(async () => {
     const claimed = await claimCueId(cue.id);
     if (!claimed) return;
     if (cue.audioUrl) {
       const result = await playAudioFile(cue.audioUrl, settings.volume);
-      if (result === "blocked") onAutoplayBlocked?.();
+      if (result === "blocked") onAutoplayBlocked?.(cue);
       if (result !== "error") return;
     }
     if (settings.fallbackTone) {
       const tone = await playFallbackTone(cue.slot, settings.volume);
-      if (tone === "blocked") onAutoplayBlocked?.();
+      if (tone === "blocked") onAutoplayBlocked?.(cue);
     }
   });
 }

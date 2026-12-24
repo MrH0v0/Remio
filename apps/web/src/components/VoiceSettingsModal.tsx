@@ -25,6 +25,7 @@ export interface VoiceSettingsModalProps {
   onUpdateSettings: (patch: Partial<VoiceSettings>) => Promise<void>;
   onUploadAudio: (slotId: VoiceSlotId, file: File) => Promise<void>;
   onDeleteAudio: (slotId: VoiceSlotId) => Promise<void>;
+  onPlayHostAudio?: (slotId: VoiceSlotId) => Promise<void>;
   onNotify: (message: string, tone?: "error" | "success") => void;
 }
 
@@ -44,6 +45,7 @@ export function VoiceSettingsModal({
   onUpdateSettings,
   onUploadAudio,
   onDeleteAudio,
+  onPlayHostAudio,
   onNotify,
 }: VoiceSettingsModalProps) {
   const [playingSlot, setPlayingSlot] = useState<VoiceSlotId | null>(null);
@@ -246,7 +248,7 @@ export function VoiceSettingsModal({
                 checked={settings.hostFallback}
                 onChange={event => void onUpdateSettings({ hostFallback: event.target.checked })}
               />
-              <span>网页关闭时本机后台播报</span>
+              <span>由本机直接播报自定义语音（推荐，不受浏览器限制）</span>
             </label>
           </div>
 
@@ -331,6 +333,18 @@ export function VoiceSettingsModal({
                     {isPlaying ? <Square size={12} /> : <Play size={12} />}
                     <span>{isPlaying ? "停止" : slot.hasFile ? "试听语音" : "试听提示音"}</span>
                   </button>
+                  {slot.hasFile && onPlayHostAudio && (
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      onClick={() => void onPlayHostAudio(slot.id)}
+                      disabled={isBusy}
+                      title="直接通过本机后台服务播报该语音，测试实际到点提醒效果"
+                    >
+                      <Volume2 size={12} />
+                      <span>本机试播</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn ghost small"

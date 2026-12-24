@@ -323,6 +323,14 @@ function Studio() {
     }
   }, [pushToast]);
 
+  const playVoiceOnHost = useCallback(async (slotId: VoiceSlotId) => {
+    try {
+      await api.playVoiceOnHost(slotId);
+    } catch (error) {
+      pushToast(messageOf(error));
+    }
+  }, [pushToast]);
+
   useEffect(() => attachVoiceUnlockListeners(), []);
 
   useEffect(() => {
@@ -373,7 +381,15 @@ function Studio() {
       onNightShiftDeleted: sync.nightShifts.remove,
       onAutoloopUpdated: () => scheduleAutoloopCardRefresh(),
       onVoiceCue: cue => {
-        enqueueVoiceCue(cue, voiceSettingsRef.current, () => {
+        enqueueVoiceCue(cue, voiceSettingsRef.current, blockedCue => {
+          if (blockedCue.audioUrl) {
+            void api.playVoiceOnHost(blockedCue.slot).catch(() => {
+              if (autoplayWarnedRef.current) return;
+              autoplayWarnedRef.current = true;
+              pushToast("浏览器拦截了自动语音播报，点任意位置或开启「由本机直接播报」即可");
+            });
+            return;
+          }
           if (autoplayWarnedRef.current) return;
           autoplayWarnedRef.current = true;
           pushToast("浏览器拦截了自动语音播报，点任意位置或左上角喇叭即可解锁");
@@ -1087,6 +1103,7 @@ function Studio() {
         onUpdateSettings={updateVoiceSettings}
         onUploadAudio={uploadVoiceAudio}
         onDeleteAudio={deleteVoiceAudio}
+        onPlayHostAudio={playVoiceOnHost}
         onNotify={pushToast}
       />
 

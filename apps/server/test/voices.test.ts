@@ -132,7 +132,7 @@ test("VoiceManager detects dropped files, replaces extensions cleanly, and persi
   assert.equal(cleared.audioUrl, null);
 });
 
-test("attachVoiceCueWatcher emits exact cues on transitions, ignores noise, and runs host fallback only when no tab is connected", t => {
+test("attachVoiceCueWatcher emits exact cues on transitions, ignores noise, and prefers host playback for configured slots", t => {
   const root = mkdtempSync(path.join(tmpdir(), "remio-voice-watch-"));
   t.after(() => rmSync(root, { force: true, recursive: true }));
 
@@ -177,8 +177,11 @@ test("attachVoiceCueWatcher emits exact cues on transitions, ignores noise, and 
     ["plan_approval", "human_needed", "task_ready"],
   );
   assert.ok(cues[2].audioUrl?.startsWith("/api/voices/task_ready/audio?v="));
-  // SSE client was connected, so host fallback did not play.
-  assert.equal(hostPlays.length, 0);
+  // Configured slot plays directly on host even while SSE tab is connected, and marks handledByHost=true.
+  assert.equal(cues[0].handledByHost, false);
+  assert.equal(cues[2].handledByHost, true);
+  assert.equal(hostPlays.length, 1);
+  assert.equal(path.basename(hostPlays[0].filePath), "task_ready.mp3");
 
   // Manual cancel must NOT trigger task_failed; real failure MUST trigger task_failed.
   store.saveThread(makeThread({ id: "t-cancel", status: "executing" }));
@@ -217,18 +220,26 @@ test("attachVoiceCueWatcher emits exact cues on transitions, ignores noise, and 
     ["council_completed", "task_failed"],
   );
 
-  // When no SSE client is connected, host fallback plays configured custom file.
+  // Disabling hostFallback leaves playback to browser and sets handledByHost=false.
+  voices.updateSettings({ hostFallback: false });
+  store.saveThread(makeThread({ id: "t-browser-only", status: "reviewing" }));
+  store.updateThread("t-browser-only", { status: "ready_to_merge" });
+  assert.equal(hostPlays.length, 1);
+  assert.equal(cues.at(-1)?.handledByHost, false);
+
+  // Re-enabling hostFallback plays again even with SSE disconnected.
+  voices.updateSettings({ hostFallback: true });
   sseClients = 0;
   store.saveThread(makeThread({ id: "t-bg", status: "reviewing" }));
   store.updateThread("t-bg", { status: "ready_to_merge" });
-  assert.equal(hostPlays.length, 1);
-  assert.equal(path.basename(hostPlays[0].filePath), "task_ready.mp3");
+  assert.equal(hostPlays.length, 2);
+  assert.equal(path.basename(hostPlays[1].filePath), "task_ready.mp3");
 
   // Disabled global setting prevents host playback.
   voices.updateSettings({ enabled: false });
   store.saveThread(makeThread({ id: "t-muted", status: "reviewing" }));
   store.updateThread("t-muted", { status: "ready_to_merge" });
-  assert.equal(hostPlays.length, 1);
+  assert.equal(hostPlays.length, 2);
 });
 
 test("HTTP /api/voices upload, fetch, settings update, delete, and SSE voice.cue stream", async t => {
@@ -243,7 +254,11 @@ test("HTTP /api/voices upload, fetch, settings update, delete, and SSE voice.cue
       async cleanupThread() {},
     },
   });
-  const voices = new VoiceManager({ dir: path.join(root, "voices") });
+  const hostPlays: Array<{ filePath: string; volume: number }> = [];
+  const voices = new VoiceManager({
+    dir: path.join(root, "voices"),
+    playHostFile: (filePath, volume) => hostPlays.push({ filePath, volume }),
+  });
   const server = createRemioServer({ store, orchestrator, voices });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -301,6 +316,12 @@ test("HTTP /api/voices upload, fetch, settings update, delete, and SSE voice.cue
   assert.equal(patched.settings.volume, 0.7);
   assert.equal(patched.settings.hostFallback, false);
 
+  // Explicit host play endpoint triggers playback even if hostFallback is disabled.
+  const playRes = await fetch(base + "/api/voices/task_ready/play", { method: "POST" });
+  assert.equal(playRes.status, 200);
+  assert.equal(hostPlays.length, 1);
+  assert.equal((await fetch(base + "/api/voices/plan_approval/play", { method: "POST" })).status, 400);
+
   // Verify live SSE emits voice.cue when thread enters ready_to_merge
   const abort = new AbortController();
   t.after(() => abort.abort());
@@ -322,6 +343,7 @@ test("HTTP /api/voices upload, fetch, settings update, delete, and SSE voice.cue
   const parsed = JSON.parse(cueFrame.split("\ndata: ")[1]) as { cue: VoiceCueEvent };
   assert.equal(parsed.cue.slot, "task_ready");
   assert.equal(parsed.cue.entityId, "t-sse");
+  assert.equal(parsed.cue.handledByHost, false);
   assert.ok(parsed.cue.audioUrl?.startsWith("/api/voices/task_ready/audio?v="));
 
   // Delete audio

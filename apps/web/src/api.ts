@@ -187,6 +187,8 @@ export const api = {
   },
   deleteVoiceAudio: (slotId: VoiceSlotId) =>
     request<VoicesStateResponse>("/api/voices/" + encodeURIComponent(slotId) + "/audio", { method: "DELETE" }),
+  playVoiceOnHost: (slotId: VoiceSlotId) =>
+    post<{ played: boolean; slot: VoiceSlotId }>("/api/voices/" + encodeURIComponent(slotId) + "/play"),
   answerAutoloopCard: (cardId: number, payload: AutoloopCardAnswer) =>
     post<{ result: Record<string, unknown> }>("/api/autoloop/cards/" + cardId + "/answer", payload),
   explainAutoloopCard: (
